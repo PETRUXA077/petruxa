@@ -1,1 +1,36 @@
+name: Build CS16 AutoBot Windows x64
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenCV (static)
+        shell: pwsh
+        run: |
+          $root = $env:VCPKG_INSTALLATION_ROOT
+          if (-not $root) { throw "vcpkg not found" }
+          & "$root/vcpkg.exe" install "opencv4[core,png,jpeg]:x64-windows-static"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Configure and compile
+        shell: pwsh
+        run: |
+          $root = $env:VCPKG_INSTALLATION_ROOT
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$root/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force ready | Out-Null
+          Copy-Item build/Release/cs16_autobot.exe ready/CS16_AutoBot.exe
+          Copy-Item README.txt ready/README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CS16_AutoBot_OpenCV_x64
+          path: ready/
+          if-no-files-found: error
 
