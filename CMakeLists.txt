@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.21)
+project(cs16_autobot LANGUAGES CXX)
+if(MSVC AND VCPKG_TARGET_TRIPLET STREQUAL "x64-windows-static")
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+if(NOT WIN32)
+  message(FATAL_ERROR "This prototype requires Windows.")
+endif()
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
+add_executable(cs16_autobot main.cpp)
+target_compile_features(cs16_autobot PRIVATE cxx_std_17)
+target_compile_definitions(cs16_autobot PRIVATE _WIN32_WINNT=0x0601)
+target_include_directories(cs16_autobot PRIVATE ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(cs16_autobot PRIVATE ${OpenCV_LIBS} user32 gdi32)
+add_custom_command(TARGET cs16_autobot POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:cs16_autobot>/targets"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:cs16_autobot>/captures")
