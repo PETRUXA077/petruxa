@@ -50,6 +50,7 @@ bool key(WORD vk, bool down) {
     INPUT i{}; i.type = INPUT_KEYBOARD;
     i.ki.wScan = static_cast<WORD>(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
     i.ki.dwFlags = KEYEVENTF_SCANCODE | (down ? 0 : KEYEVENTF_KEYUP);
+    if (vk == VK_LEFT || vk == VK_RIGHT) i.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
     return SendInput(1, &i, sizeof(i)) == 1;
 }
 void tap(WORD vk) {
@@ -163,7 +164,7 @@ int main() {
     DWORD n = GetModuleFileNameW(nullptr, exe, 32768);
     if (n && n < 32768) fs::current_path(fs::path(exe).parent_path());
     fs::create_directories("targets"); fs::create_directories("captures");
-    std::cout << "CS 1.6 offline bot prototype\nLOCAL GAME WITH BOTS ONLY.\n"
+    std::cout << "CS 1.6 offline bot prototype v2\nLOCAL GAME WITH BOTS ONLY.\n"
                  "Type LOCAL to confirm you are in an offline match: ";
     std::string consent; std::getline(std::cin, consent);
     if (consent != "LOCAL") return 0;
@@ -174,6 +175,8 @@ int main() {
     auto lastWarn = Clock::now() - 5s;
     std::mt19937 rng(std::random_device{}());
     int dir = 1, shots = 0, stable = 0, captureNo = 0;
+    int roamPhase = 0;
+    auto lastLog = Clock::now() - 2s;
     cv::Point2d previous{};
     std::array<bool,4> was{};
     auto edge = [&](int idx, int vk){ bool now = (GetAsyncKeyState(vk)&0x8000)!=0; bool e = now&&!was[idx]; was[idx]=now; return e; };
@@ -184,7 +187,7 @@ int main() {
             if (reload) { active=false; move.forward(false); templates=loadTargets(); }
             if (toggle) {
                 active = !active && gameFocused() && !templates.empty();
-                stable = 0; nextTurn=Clock::now();
+                stable = 0; roamPhase = 0; nextTurn=Clock::now();
                 if (!active) move.forward(false);
                 std::cout << (active ? "RUNNING\n" : "PAUSED (game must be focused and templates loaded)\n");
             }
@@ -208,8 +211,14 @@ int main() {
             if (!gameFocused() || (GetAsyncKeyState('9')&0x8000)) { active=false; move.forward(false); stable=0; continue; }
             if (GetAsyncKeyState('8')&0x8000) { Sleep(20); continue; }
             auto now=Clock::now();
+            if (now-lastLog >= 1s) {
+                std::cout << (t.score >= kThreshold ? "TARGET" : "SEARCH")
+                          << " score=" << t.score << " threshold=" << kThreshold << std::endl;
+                lastLog=now;
+            }
             if (t.score >= kThreshold) {
                 move.forward(false);
+                roamPhase=0; nextTurn=now;
                 stable=(stable>0 && cv::norm(t.aim-previous)<f.cols*.12)?stable+1:1;
                 previous=t.aim;
                 double dx=t.aim.x-f.cols*.5, dy=t.aim.y-f.rows*.5;
@@ -222,13 +231,37 @@ int main() {
                 }
             } else {
                 stable=0;
-                // Simple roaming: no map knowledge or obstacle/pathfinding system.
-                if (now>=nextTurn) {
-                    dir=(rng()%2)?1:-1;
-                    nextTurn=now+std::chrono::milliseconds(900+rng()%1400);
+                // Local roaming: stop and sweep the camera using bound arrow keys.
+                // Short pulses release the key before the next screen capture.
+                // No map data or reliable obstacle detection is available.
+                if (roamPhase == 0) {
+                    move.forward(false);
+                    if (now >= nextTurn) {
+                        dir = (rng()%2) ? 1 : -1;
+                        roamPhase = 1;
+                        nextTurn = now + 1100ms;
+                    }
+                } else if (roamPhase == 1) {
+                    move.forward(false);
+                    if (now >= nextTurn) {
+                        roamPhase = 2;
+                        nextTurn = now + 700ms;
+                    } else if (gameFocused()) {
+                        WORD turnKey = dir > 0 ? VK_RIGHT : VK_LEFT;
+                        if (key(turnKey, true)) {
+                            Sleep(130);
+                            key(turnKey, false);
+                        }
+                    }
+                } else {
+                    if (now >= nextTurn) {
+                        move.forward(false);
+                        roamPhase=0;
+                        nextTurn=now+160ms;
+                    } else {
+                        move.forward(true);
+                    }
                 }
-                move.forward(true);
-                moveMouse(dir*13,0);
             }
             Sleep(22);
         }
